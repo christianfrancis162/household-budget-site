@@ -18,6 +18,9 @@
 //   #/calendar       December calendar — bills on the days they fall due
 //   #/emergency      Safety net — the emergency-fund planner
 //   #/export         Take it with you — the month as CSV files and a summary
+//   #/method         The HomeLedger Method — Kakeibo on the live figures
+//   #/year           The year ahead — 12-month projection + goal landings
+//   #/household      The household & its money rules — who they are, six rules
 //
 // The page sets window.__shotReady to false while a route loads and to
 // true once it has rendered, so screenshots are taken of finished pages.
@@ -51,6 +54,12 @@ import {
   bindEmergency,
   renderExport,
   bindExport,
+  renderMethod,
+  bindMethod,
+  renderYear,
+  bindYear,
+  renderHousehold,
+  bindHousehold,
 } from "./views.js";
 
 const ROUTES = {
@@ -70,6 +79,9 @@ const ROUTES = {
   "/calendar": { title: "December Calendar", render: renderCalendar, bind: bindCalendar },
   "/emergency": { title: "Safety Net", render: renderEmergency, bind: bindEmergency },
   "/export": { title: "Take It With You", render: renderExport, bind: bindExport },
+  "/method": { title: "The HomeLedger Method", render: renderMethod, bind: bindMethod },
+  "/year": { title: "The Year Ahead", render: renderYear, bind: bindYear },
+  "/household": { title: "The Household & Its Rules", render: renderHousehold, bind: bindHousehold },
 };
 
 const main = document.getElementById("view");

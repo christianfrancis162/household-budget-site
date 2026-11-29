@@ -1,4 +1,4 @@
-// The eleven pages of HomeLedger. Each render function returns HTML for its
+// The nineteen pages of HomeLedger. Each render function returns HTML for its
 // route; each bind function wires that page's controls after it is drawn.
 // All figures come from store.js, so every page agrees with every other.
 
@@ -67,6 +67,30 @@ import {
   monthSummary,
   downloadText,
 } from "./export.js";
+// The three v6 pages' logic comes next in the import order, ahead of
+// the older planners, for the same dossier-text reason as the v5
+// pages above: the newest pages' code must come before the cut.
+import {
+  kakeiboPots,
+  kakeiboQuestions,
+  kakeiboVerdicts,
+  kakeiboPlan,
+} from "./method.js";
+import {
+  YEAR_MONTHS,
+  yearMarkers,
+  decemberBillsTotal,
+  projectYear,
+  goalLandings,
+  yearVerdicts,
+} from "./year.js";
+import {
+  householdRules,
+  incomeShares,
+  extraRules,
+  addHouseholdRule,
+  householdIntro,
+} from "./household.js";
 import {
   PLANNER_TODAY,
   formatDeadline,
@@ -289,6 +313,9 @@ export function renderDashboard() {
       <li><a href="#/calendar">December calendar</a> — bills on the days they fall due</li>
       <li><a href="#/emergency">Safety net</a> — how long the emergency pots really last</li>
       <li><a href="#/export">Take it with you</a> — the month as CSV files and a plain-text summary</li>
+      <li><a href="#/method">The HomeLedger Method</a> — Kakeibo: four questions, four pots, on this month's real money</li>
+      <li><a href="#/year">The year ahead</a> — twelve months from November's figures, and when each goal lands</li>
+      <li><a href="#/household">The household &amp; its rules</a> — who the Okafors are and the six rules they live by</li>
     </ul>
   </section>`;
 }
@@ -1723,4 +1750,299 @@ export function bindExport(rerender) {
       rerender();
     }),
   );
+}
+
+// ---------------- The HomeLedger Method (Kakeibo) ----------------
+
+// The named method page: Kakeibo's four questions answered with the
+// household's live figures, every naira of spending sorted into the
+// four pots, and a calculator that runs the method on any income.
+// This is a different method from the 50/30/20 calculator on the
+// Calculators page — Kakeibo sorts by purpose (survival, optional,
+// culture, unexpected), not by percentage.
+export function renderMethod() {
+  const spent = spentByCategory();
+  const totals = { income: incomeTotal(), spent: spentTotal(), saved: savedTotal(), left: remaining() };
+  const pots = kakeiboPots(spent);
+  const questions = kakeiboQuestions(totals);
+  const verdicts = kakeiboVerdicts(pots, totals);
+  return `
+  <h1>The HomeLedger Method — Kakeibo</h1>
+  <p class="lede">Kakeibo is the Japanese household ledger method: before the month
+  starts, the household asks four questions, then sorts every naira into four pots. Here it is, run on the
+  Okafor household's real November — <strong>${naira(totals.income)}</strong> in, <strong>${naira(totals.spent)}</strong> spent,
+  <strong>${naira(totals.saved)}</strong> saved first, <strong>${naira(totals.left)}</strong> still unspent. The four pots add up to
+  the spending exactly, so the method can never disagree with the dashboard.</p>
+
+  <section class="panel" aria-label="The four questions">
+    <h2>The four questions</h2>
+    ${questions.map((q) => `<p class="note" style="color:var(--ink);font-size:15px"><strong>${q.q}</strong> ${q.a}</p>`).join("")}
+  </section>
+
+  <section class="panel" aria-label="The four pots">
+    <h2>The four pots — where November's money went</h2>
+    ${pots.map((p) => `
+    <div class="bar-row">
+      <div class="bar-head"><span>${p.name}</span><span>${naira(p.amount)} · ${p.shareOfSpending}% of spending</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, p.shareOfSpending)}%;background:${p.color}"></div></div>
+      <div class="bar-foot"><span>${p.blurb}</span><span>${p.cats.length ? p.cats.map((c) => c.label + " " + naira(c.spent)).join(" · ") : "No unexpected spending this month"}</span></div>
+    </div>`).join("")}
+    <p class="note">The pots hold ${naira(totals.spent)} of spending. The ${naira(totals.saved)} saved and the ${naira(totals.left)}
+    still unspent sit outside the pots — savings are taken first, the leftover is the buffer, and together with the
+    pots they make the whole ${naira(totals.income)}.</p>
+  </section>
+
+  <section class="panel" aria-label="Run the method on your own income">
+    <h2>Run the method on your own income</h2>
+    <p class="note">Type an income and what to save first — the money left to live on splits into the four pots
+    using this household's real shares, so you can see what the method would ask of a different month.</p>
+    <div class="form-grid">
+      <label>Monthly income (₦)
+        <input type="number" id="kakeibo-income" min="0" step="1000" value="${totals.income}">
+      </label>
+      <label>Save first (₦)
+        <input type="number" id="kakeibo-save" min="0" step="1000" value="${totals.saved}">
+      </label>
+    </div>
+    <p class="note" id="kakeibo-warning" role="status"></p>
+    <div class="money-grid three">
+      <div class="card money in"><div class="money-label">To live on</div><div class="money-value" id="kakeibo-live">—</div><div class="money-sub">Income minus save-first</div></div>
+      <div class="card money save"><div class="money-label">Saved first</div><div class="money-value" id="kakeibo-saved">—</div><div class="money-sub" id="kakeibo-saved-sub">—</div></div>
+      <div class="card money left"><div class="money-label">Survival pot</div><div class="money-value" id="kakeibo-survival">—</div><div class="money-sub">The must-spend pot</div></div>
+    </div>
+    <p class="note" id="kakeibo-pots-out" role="status">—</p>
+  </section>
+
+  <section class="panel" aria-label="Verdicts">
+    <h2>What the method says</h2>
+    <ul class="legend-list">
+      ${verdicts.map((v) => `<li>${v}</li>`).join("")}
+    </ul>
+    <p class="panel-link"><a href="#/calculators">Compare with the 50 / 30 / 20 split →</a></p>
+  </section>`;
+}
+
+export function bindMethod() {
+  const spent = spentByCategory();
+  const pots = kakeiboPots(spent);
+  const calc = () => {
+    const income = Number(document.getElementById("kakeibo-income").value) || 0;
+    const save = Number(document.getElementById("kakeibo-save").value) || 0;
+    const plan = kakeiboPlan(income, save, pots);
+    document.getElementById("kakeibo-warning").textContent = plan.warning || "";
+    document.getElementById("kakeibo-live").textContent = plan.toLiveOn > 0 ? naira(plan.toLiveOn) : naira(0);
+    document.getElementById("kakeibo-saved").textContent = naira(plan.save);
+    document.getElementById("kakeibo-saved-sub").textContent =
+      plan.income > 0 ? (plan.savePct ?? Math.round((plan.save / plan.income) * 100)) + "% of income" : "—";
+    const survival = plan.pots.find((p) => p.id === "survival");
+    document.getElementById("kakeibo-survival").textContent = survival ? naira(survival.amount) : naira(0);
+    document.getElementById("kakeibo-pots-out").textContent = plan.pots.length
+      ? "On that income the pots would be: " + plan.pots.map((p) => p.name + " " + naira(p.amount)).join(" · ") + "."
+      : "Enter an income above ₦0 to run the method.";
+  };
+  ["kakeibo-income", "kakeibo-save"].forEach((id) =>
+    document.getElementById(id).addEventListener("input", calc),
+  );
+  calc();
+}
+
+// ---------------- The year ahead ----------------
+
+// A 12-month projection from November's live figures, December 2026
+// to November 2027, with the months that already have dates on them
+// marked and a landing month for every goal. Two inputs — the monthly
+// saving and a change to monthly spending — recompute the whole year.
+function yearTableRows(year) {
+  const markers = yearMarkers();
+  return year.months.map((m) => {
+    const marker = markers[m.label] || "";
+    return `<tr><td>${m.label}${marker ? `<br><span class="note">${marker}</span>` : ""}</td>` +
+      `<td class="num">${naira(m.spent)}</td><td class="num">${naira(m.saved)}</td>` +
+      `<td class="num">${naira(m.left)}</td><td class="num">${naira(m.runningSaved)}</td></tr>`;
+  }).join("");
+}
+
+export function renderYear() {
+  const income = incomeTotal();
+  const baseSpent = spentTotal();
+  const saving = state.savingsTarget;
+  const year = projectYear({ income, baseSpent, monthlySaving: saving, spendChange: 0 });
+  const landings = goalLandings(saving);
+  const verdicts = yearVerdicts(year, saving);
+  return `
+  <h1>The year ahead</h1>
+  <p class="lede">December 2026 to November 2027, projected from this month's real figures: <strong>${naira(income)}</strong> in,
+  <strong>${naira(baseSpent)}</strong> out and <strong>${naira(saving)}</strong> saved every month. The plan repeats November —
+  change the saving or the spending below and the whole year moves with it.</p>
+
+  <section class="money-grid" aria-label="Year totals">
+    ${moneyCard("Income, 12 months", naira(year.yearIncome), naira(income) + " a month", "in")}
+    ${moneyCard("Spending, 12 months", naira(year.yearSpent), naira(baseSpent) + " a month", "out")}
+    ${moneyCard("Saved, 12 months", naira(year.yearSaved), naira(saving) + " a month", "save")}
+    ${moneyCard("Left unspent", naira(year.yearLeft), "the buffer that builds up", "left")}
+  </section>
+
+  <section class="panel" aria-label="Change the plan">
+    <h2>Change the plan</h2>
+    <p class="note">The projection assumes November repeats. Try a different saving, or a month that spends more or less — the table, the year-end figures and the goal dates all move.</p>
+    <div class="form-grid">
+      <label>Save every month (₦)
+        <input type="number" id="year-saving" min="0" step="5000" value="${saving}">
+      </label>
+      <label>Spend more or less a month (₦)
+        <input type="number" id="year-spend-change" step="5000" value="0">
+      </label>
+    </div>
+    <p class="note">A negative number spends less — for example, −50000 plans a month that costs ₦50,000 less than November.</p>
+  </section>
+
+  <section class="panel" aria-label="Twelve months">
+    <h2>Twelve months</h2>
+    <p class="note">Running saved is the savings pot growing month by month. December's bills (${naira(decemberBillsTotal())}) and the
+    January school fees and March generator are marked — they are paid from the saving and the leftover, not charged twice.</p>
+    <table class="tx-table">
+      <thead><tr><th>Month</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Left</th><th class="num">Saved so far</th></tr></thead>
+      <tbody id="year-rows">${yearTableRows(year)}</tbody>
+      <tfoot><tr class="total-row"><td>Year total</td><td class="num">${naira(year.yearSpent)}</td><td class="num" id="year-total-saved">${naira(year.yearSaved)}</td><td class="num" id="year-total-left">${naira(year.yearLeft)}</td><td class="num"></td></tr></tfoot>
+    </table>
+  </section>
+
+  <section class="panel" aria-label="When each goal lands">
+    <h2>When each goal lands</h2>
+    <p class="note">If the household put its whole monthly saving toward one goal alone — the fastest each one could land.
+    In real life the goals share one pot, so this is a best case for each, not a promise for all four at once.</p>
+    <table class="tx-table">
+      <thead><tr><th>Goal</th><th class="num">Still to save</th><th class="num">Months</th><th>Lands</th></tr></thead>
+      <tbody id="year-landings">
+        ${landings.map((g) => `<tr><td>${g.name}</td><td class="num">${naira(g.left)}</td><td class="num">${g.months}</td><td>${g.lands}</td></tr>`).join("")}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel" aria-label="Verdicts">
+    <h2>What the year says</h2>
+    <ul class="legend-list" id="year-verdicts">
+      ${verdicts.map((v) => `<li>${v}</li>`).join("")}
+    </ul>
+    <p class="panel-link"><a href="#/goals">See the goals and contribute →</a></p>
+  </section>`;
+}
+
+export function bindYear() {
+  const income = incomeTotal();
+  const baseSpent = spentTotal();
+  const recompute = () => {
+    const saving = Math.max(0, Number(document.getElementById("year-saving").value) || 0);
+    const spendChange = Number(document.getElementById("year-spend-change").value) || 0;
+    const year = projectYear({ income, baseSpent, monthlySaving: saving, spendChange });
+    document.getElementById("year-rows").innerHTML = yearTableRows(year);
+    document.getElementById("year-total-saved").textContent = naira(year.yearSaved);
+    document.getElementById("year-total-left").textContent = naira(year.yearLeft);
+    document.getElementById("year-landings").innerHTML = goalLandings(saving).map((g) =>
+      `<tr><td>${g.name}</td><td class="num">${naira(g.left)}</td><td class="num">${g.months}</td><td>${g.lands}</td></tr>`,
+    ).join("");
+    document.getElementById("year-verdicts").innerHTML = yearVerdicts(year, saving).map((v) => `<li>${v}</li>`).join("");
+  };
+  ["year-saving", "year-spend-change"].forEach((id) =>
+    document.getElementById(id).addEventListener("input", recompute),
+  );
+}
+
+// ---------------- The household & its money rules ----------------
+
+// Who the Okafors are, where the money comes from, and the six rules
+// the household lives by — each one checked against the live figures,
+// with a tick-box so the household can say whether it kept the rule
+// and a form to add a rule of its own.
+let householdFlash = "";
+
+export function renderHousehold() {
+  const intro = householdIntro();
+  const shares = incomeShares(INCOME_SOURCES);
+  const totals = {
+    income: incomeTotal(),
+    spent: spentTotal(),
+    saved: savedTotal(),
+    left: remaining(),
+    spentByCat: spentByCategory(),
+    budgets: state.budgets,
+    goals: state.goals,
+    bills: state.bills,
+  };
+  const rules = householdRules(totals);
+  const extras = extraRules();
+  const allRules = [...rules, ...extras];
+  const kept = allRules.filter((r) => r.kept).length;
+  const flash = householdFlash;
+  householdFlash = "";
+  const ruleRow = (r) => `
+    <div class="bar-row">
+      <div class="bar-head"><span>${r.rule}</span>
+      <span class="status-badge ${r.kept ? "status-on-track" : "status-tight"}">${r.kept ? "Kept" : "Missed"}</span></div>
+      <p class="note" style="margin:4px 0">${r.detail}</p>
+      <div class="bar-foot"><span>${r.figure}</span><span>${r.why}</span></div>
+      <label class="note"><input type="checkbox" data-rule-kept="${r.id}" ${r.kept ? "checked" : ""}> Kept this month</label>
+    </div>`;
+  return `
+  <h1>The household &amp; its money rules</h1>
+  <p class="lede">${intro.name} · ${intro.place} · ${intro.month} — ${intro.members.join(" · ")}. A family of four keeping
+  one budget in naira, and six rules that keep the budget honest. Every rule below is checked against the live figures,
+  so a rule can never pass here and fail on the dashboard.</p>
+
+  <section class="panel" aria-label="Where the money comes from">
+    <h2>Where the money comes from</h2>
+    <table class="tx-table">
+      <thead><tr><th>Who</th><th>What</th><th class="num">Amount</th><th class="num">Share</th></tr></thead>
+      <tbody>
+        ${shares.map((s) => `<tr><td>${s.who}</td><td>${s.what}</td><td class="num">${naira(s.amount)}</td><td class="num">${s.share}%</td></tr>`).join("")}
+        <tr class="total-row"><td colspan="2">Total income</td><td class="num">${naira(totals.income)}</td><td class="num">100%</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Chidi's salary is two-thirds of the household's income; Adaeze's teaching and tutoring make up the rest.
+    The kids earn nothing — and spend ${naira(59000)} between them this month, on shoes, books and a clinic visit.</p>
+  </section>
+
+  <section class="panel" aria-label="The six rules">
+    <h2>The six rules</h2>
+    <p class="calc-result" id="household-score" role="status">${kept} of ${allRules.length} rules kept this month, by the figures.</p>
+    ${flash ? `<p class="note" role="status">${flash}</p>` : ""}
+    ${rules.map(ruleRow).join("")}
+    ${extras.length ? `<h2>Rules the household added</h2>${extras.map(ruleRow).join("")}` : ""}
+    <p class="panel-link"><a href="#/method">See the method behind the rules →</a></p>
+  </section>
+
+  <section class="panel" aria-label="Add a rule">
+    <h2>Add a rule of your own</h2>
+    <p class="note">Rules added here last until you leave the page — they are the household's own, not the standing six.</p>
+    <form id="add-rule" class="form-grid">
+      <label class="wide">The rule
+        <input type="text" name="rule" placeholder="e.g. No Bolt rides on weekdays" maxlength="120" required>
+      </label>
+      <div class="form-actions"><button type="submit" class="btn">Add the rule</button></div>
+    </form>
+    <p class="note" id="add-rule-msg" role="status"></p>
+  </section>`;
+}
+
+export function bindHousehold(rerender) {
+  const score = () => {
+    const boxes = [...document.querySelectorAll("[data-rule-kept]")];
+    const kept = boxes.filter((b) => b.checked).length;
+    document.getElementById("household-score").textContent =
+      kept + " of " + boxes.length + " rules kept this month, by the household's own ticking.";
+  };
+  document.querySelectorAll("[data-rule-kept]").forEach((box) =>
+    box.addEventListener("change", score),
+  );
+  document.getElementById("add-rule").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = e.target.elements.rule;
+    const added = addHouseholdRule(input.value);
+    if (!added) {
+      document.getElementById("add-rule-msg").textContent = "Write the rule first — an empty rule adds nothing.";
+      return;
+    }
+    householdFlash = "Added: \"" + added.rule + "\" — it is ticked as kept, un-tick it if it slips.";
+    rerender();
+  });
 }

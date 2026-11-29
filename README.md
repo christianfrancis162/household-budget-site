@@ -14,7 +14,7 @@ budget in naira: ₦1,295,000 in, ₦879,350 spent so far, ₦200,000 saved,
 from the same transaction list, so the dashboard, the budget bars and the
 reports always agree.
 
-Sixteen pages, each reached by a link and by its own URL:
+Nineteen pages, each reached by a link and by its own URL:
 
 - `#/` — Dashboard: the Okafor household card (who they are, who earns
   what), money in / spent / saved / left, daily pace, budget bars for all
@@ -53,6 +53,18 @@ Sixteen pages, each reached by a link and by its own URL:
   against what the must-pays really cost, a target picker, and top-ups
 - `#/export` — take it with you: the transactions, budget and bills as CSV
   downloads, and the whole month as a plain-text summary
+- `#/method` — the HomeLedger Method (Kakeibo): the four questions answered
+  with the live figures, every naira sorted into the four pots
+  (survival, optional, culture, unexpected), and a calculator that runs
+  the method on any income — a different method from the 50/30/20
+  calculator, which sorts by percentage
+- `#/year` — the year ahead: December 2026 to November 2027 projected from
+  November's figures, with the months that already have dates on them
+  marked, a saving/spending change that recomputes the whole year, and
+  when each goal lands
+- `#/household` — the household and its money rules: where the money comes
+  from, the six rules each checked against the live figures, a tick-box
+  score, and a form to add a rule of your own
 
 ## Run it
 
@@ -60,7 +72,7 @@ Sixteen pages, each reached by a link and by its own URL:
 node serve.ts            # serves app/ on http://localhost:8080
 ```
 
-Open http://localhost:8080 and click through the sixteen pages. Edits are kept
+Open http://localhost:8080 and click through the nineteen pages. Edits are kept
 in the browser's local storage; "Reset sample data" in the header restores
 the November figures.
 
